@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f1117" />
+  <title>Finanças Pessoais</title>
+  <link rel="manifest"
+    href="data:application/json;charset=utf-8,%7B%22name%22%3A%22Fina%C3%A7as%20Pessoais%22%2C%22short_name%22%3A%22Fina%C3%A7as%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22theme_color%22%3A%22%230f1117%22%2C%22background_color%22%3A%22%230f1117%22%7D" />
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background: #0f1117;
+      color: #fff;
+      font-family: 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    input::-webkit-outer-spin-button,
+    input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+
+    button {
+      -webkit-appearance: none;
+    }
+
+    /* install banner */
+    #installBanner {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      background: #1a1d27;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 12px 18px;
+      z-index: 100;
+      align-items: center;
+      gap: 12px;
+    }
+
+    #installBanner.show {
+      display: flex;
+    }
+
+    #installBanner .ib-icon {
+      font-size: 26px;
+    }
+
+    #installBanner .ib-text {
+      flex: 1;
+      font-size: 13px;
+      color: #fff;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    #installBanner .ib-text span {
+      display: block;
+      font-size: 11px;
+      color: #6b7280;
+      font-weight: 400;
+      margin-top: 2px;
+    }
+
+    #installBanner button {
+      background: #22c55e;
+      border: none;
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    #installBanner .ib-close {
+      background: none;
+      border: none;
+      color: #4b5563;
+      font-size: 18px;
+      cursor: pointer;
+      padding: 4px;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Install Banner -->
+  <div id="installBanner">
+    <div class="ib-icon">💰</div>
+    <div class="ib-text">Adicione à sua tela inicial<span>Use como um app no seu celular</span></div>
+    <button id="installBtn">Instalar</button>
+    <button class="ib-close" id="closeBanner">✕</button>
+  </div>
+
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+  <script>
+    // ─── PWA Install prompt ─────────────────────
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installBanner').classList.add('show');
+    });
+    document.getElementById('installBtn').addEventListener('click', () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.then(() => {
+          document.getElementById('installBanner').classList.remove('show');
+        });
+        deferredPrompt = null;
+      }
+    });
+    document.getElementById('closeBanner').addEventListener('click', () => {
+      document.getElementById('installBanner').classList.remove('show');
+    });
+    // iOS hint
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone) {
+      document.getElementById('installBanner').classList.add('show');
+      document.getElementById('installBtn').textContent = 'Como instalar';
+      document.getElementById('installBtn').onclick = () => alert('Toque no botão compartilhar (⬆) e depois em "Adicionar à tela de início"');
+    }
+
+    // ─── DATA ───────────────────────────────────
+    const CATEGORIES_IN = [
+      { name: "Salário", icon: "💼" },
+      { name: "Freelance", icon: "💻" },
+      { name: "Investimentos", icon: "📈" },
+      { name: "Presentes", icon: "🎁" },
+      { name: "Outros", icon: "💰" }
+    ];
+    const CATEGORIES_OUT = [
+      { name: "Alimentação", icon: "🍔" },
+      { name: "Transporte", icon: "🚗" },
+      { name: "Moradia", icon: "🏠" },
+      { name: "Saúde", icon: "🏥" },
+      { name: "Lazer", icon: "🎮" },
+      { name: "Compras", icon: "🛍️" },
+      { name: "Educação", icon: "📚" },
+      { name: "Outros", icon: "💸" }
+    ];
+    const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+    const MONTHS_SHORT = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+    const PAYMENT_METHODS = [
+      { name: "Banco Bradesco", icon: "🏦" },
+      { name: "Banco do Brasil", icon: "🏦" },
+      { name: "Banco Inter", icon: "🧡" },
+      { name: "Caixa Econômica", icon: "🏦" },
+      { name: "Crédito Nubank", icon: "💳" }
+    ];
+    const ADMIN_USER = { email: "admin@finance.com", password: "admin123", name: "Admin", avatar: "A", since: "01/2026" };
+    const SAMPLE_TX = [];
+
+    // ─── EXCEL EXPORT ───────────────────────────
+    function exportExcel(transactions, user) {
+      if (!window.XLSX) {
+        alert('Biblioteca XLSX não carregada. Tente novamente.');
+        return;
+      }
+      const now = new Date();
+      const monthMap = {};
+      transactions.forEach(t => {
+        const d = new Date(t.date + "T12:00:00");
+        const k = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+        monthMap[k] = monthMap[k] || { i: 0, o: 0 };
+        t.type === "in" ? monthMap[k].i += t.amount : monthMap[k].o += t.amount;
+      });
+      const resumo = [["Mês", "Entradas (R$)", "Saídas (R$)", "Saldo (R$)"]];
+      Object.keys(monthMap).sort().reverse().forEach(k => {
+        const p = k.split("-");
+        resumo.push([
+          MONTHS_SHORT[parseInt(p[1]) - 1] + " " + p[0],
+          monthMap[k].i,
+          monthMap[k].o,
+          monthMap[k].i - monthMap[k].o
+        ]);
+      });
+      const tI = transactions.filter(t => t.type === "in").reduce((s, t) => s + t.amount, 0);
+      const tO = transactions.filter(t => t.type === "out").reduce((s, t) => s + t.amount, 0);
+      resumo.push(["TOTAL", tI, tO, tI - tO]);
+
+      const sorted = [...transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
+      const txRows = [["#", "Data", "Tipo", "Descrição", "Valor (R$)", "Categoria"]];
+      sorted.forEach((t, i) => txRows.push([
+        i + 1,
+        t.date,
+        t.type === "in" ? "Entrada" : "Saída",
+        t.description,
+        t.amount,
+        t.category
+      ]));
+
+      const catMap = {};
+      transactions.forEach(t => {
+        catMap[t.category] = catMap[t.category] || { i: 0, o: 0 };
+        t.type === "in" ? catMap[t.category].i += t.amount : catMap[t.category].o += t.amount;
+      });
+      const catRows = [["Categoria", "Entradas (R$)", "Saídas (R$)", "Saldo (R$)"]];
+      Object.keys(catMap).sort().forEach(c => catRows.push([
+        c,
+        catMap[c].i,
+        catMap[c].o,
+        catMap[c].i - catMap[c].o
+      ]));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(resumo), "Resumo Mensal");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(txRows), "Transações");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(catRows), "Por Categoria");
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      XLSX.writeFile(wb, `relatorio_financeiro_${y}${m}${d}.xlsx`);
+    }
+
+    // ─── REACT APP ───────────────────────────────
+    const h = React.createElement;
+    const { useState, useEffect } = React;
+
+    // ─── STYLES ──────────────────────────────────
+    const S = {
+      root: { position: "relative", minHeight: "100vh", paddingBottom: 80 },
+      glowA: { position: "fixed", top: -100, left: -100, width: 300, height: 300, background: "radial-gradient(circle,rgba(34,197,94,0.15),transparent)", pointerEvents: "none", zIndex: 0 },
+      glowB: { position: "fixed", bottom: -100, right: -100, width: 400, height: 400, background: "radial-gradient(circle,rgba(59,130,246,0.12),transparent)", pointerEvents: "none", zIndex: 0 },
+      header: { position: "relative", zIndex: 1, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 18px 16px" },
+      headerTitle: { fontSize: 26, fontWeight: 700, background: "linear-gradient(135deg,#22c55e,#3b82f6)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", letterSpacing: -0.5 },
+      headerGreet: { fontSize: 13, color: "#6b7280", marginTop: 2 },
+      avatar: { width: 42, height: 42, borderRadius: 21, background: "linear-gradient(135deg,#22c55e,#3b82f6)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 700, color: "#fff", cursor: "pointer", boxShadow: "0 2px 12px rgba(34,197,94,0.3)" },
+      monthNav: { position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 16, padding: "0 18px 18px", marginBottom: 4 },
+      monthArrow: { background: "#1a1d27", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, width: 40, height: 40, fontSize: 20, color: "#6b7280", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" },
+      monthArrowDis: { background: "#1a1d27", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, width: 40, height: 40, fontSize: 20, color: "#333", cursor: "default", display: "flex", alignItems: "center", justifyContent: "center" },
+      monthCenter: { flex: 1, textAlign: "center" },
+      monthName: { fontSize: 18, fontWeight: 700, color: "#fff", marginBottom: 2 },
+      monthMeta: { display: "flex", alignItems: "center", justifyContent: "center", gap: 8 },
+      monthYear: { fontSize: 13, color: "#6b7280" },
+      monthBadge: { fontSize: 11, fontWeight: 600, color: "#22c55e", background: "#22c55e15", padding: "2px 8px", borderRadius: 6 },
+      balCard: { position: "relative", zIndex: 1, margin: "0 18px 20px", background: "linear-gradient(135deg,#1a1d27,#1f2937)", borderRadius: 18, padding: "24px 20px", border: "1px solid rgba(255,255,255,0.08)", boxShadow: "0 4px 20px rgba(0,0,0,0.3)" },
+      balLabel: { fontSize: 13, color: "#6b7280", marginBottom: 8 },
+      balValue: { fontSize: 34, fontWeight: 800, color: "#fff", letterSpacing: -1, marginBottom: 18 },
+      balRow: { display: "flex", gap: 12 },
+      balPill: c => ({ flex: 1, background: c + "10", borderRadius: 12, padding: "10px 12px", border: "1px solid " + c + "18" }),
+      pillLabel: { fontSize: 11, color: "#9ca3af", marginBottom: 6, display: "flex", alignItems: "center" },
+      pillDot: c => ({ width: 6, height: 6, borderRadius: 3, background: c, display: "inline-block", marginRight: 4 }),
+      pillVal: c => ({ fontSize: 16, fontWeight: 700, color: c }),
+      listWrap: { position: "relative", zIndex: 1, padding: "0 18px" },
+      dateHdr: { fontSize: 13, fontWeight: 600, color: "#6b7280", marginBottom: 10, marginTop: 20 },
+      txCard: { background: "#1a1d27", borderRadius: 14, padding: "14px 16px", marginBottom: 10, display: "flex", alignItems: "center", gap: 14, border: "1px solid rgba(255,255,255,0.06)" },
+      txIcon: { width: 44, height: 44, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, flexShrink: 0 },
+      txInfo: { flex: 1, minWidth: 0 },
+      txDesc: { fontSize: 15, fontWeight: 600, color: "#fff", marginBottom: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+      txCat: { fontSize: 12, color: "#6b7280" },
+      txRight: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0 },
+      txSign: isIn => ({ fontSize: 16, fontWeight: 700, color: isIn ? "#22c55e" : "#ef4444" }),
+      txAmt: isIn => ({ fontSize: 17, fontWeight: 700, color: isIn ? "#22c55e" : "#ef4444" }),
+      emptyWrap: { textAlign: "center", padding: "60px 20px" },
+      emptyIcon: { fontSize: 56, marginBottom: 16 },
+      emptyText: { fontSize: 18, fontWeight: 700, color: "#fff", marginBottom: 6 },
+      emptySub: { fontSize: 14, color: "#6b7280" },
+      fab: { position: "fixed", bottom: 96, right: 20, width: 60, height: 60, borderRadius: 30, background: "linear-gradient(135deg,#22c55e,#16a34a)", color: "#fff", fontSize: 28, fontWeight: 600, border: "none", cursor: "pointer", boxShadow: "0 6px 24px rgba(34,197,94,0.4)", zIndex: 10 },
+      bottomNav: { position: "fixed", bottom: 0, left: 0, right: 0, background: "#1a1d27", borderTop: "1px solid rgba(255,255,255,0.08)", display: "flex", zIndex: 20, paddingBottom: "env(safe-area-inset-bottom)" },
+      navBtn: active => ({ flex: 1, background: "none", border: "none", color: active ? "#22c55e" : "#6b7280", padding: "12px 0", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }),
+      navIcon: active => ({ fontSize: 22, opacity: active ? 1 : 0.6 }),
+      authWrap: { minHeight: "100vh", display: "flex", flexDirection: "column", justifyContent: "center", padding: "30px 18px", position: "relative" },
+      authLogo: { fontSize: 56, textAlign: "center", marginBottom: 12 },
+      authTitle: { fontSize: 28, fontWeight: 800, textAlign: "center", background: "linear-gradient(135deg,#22c55e,#3b82f6)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", marginBottom: 8 },
+      authSub: { fontSize: 14, color: "#6b7280", textAlign: "center", marginBottom: 36 },
+      authInput: { width: "100%", background: "#1a1d27", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 12, padding: "14px 16px", fontSize: 15, color: "#fff", marginBottom: 14, outline: "none" },
+      authBtn: { width: "100%", background: "linear-gradient(135deg,#22c55e,#16a34a)", color: "#fff", fontSize: 16, fontWeight: 700, padding: "15px", borderRadius: 12, border: "none", cursor: "pointer", marginTop: 8, boxShadow: "0 4px 18px rgba(34,197,94,0.35)" },
+      authLink: { textAlign: "center", marginTop: 20, fontSize: 14, color: "#6b7280" },
+      authLinkBtn: { color: "#22c55e", fontWeight: 600, cursor: "pointer", border: "none", background: "none", padding: 0, fontSize: 14, marginLeft: 4 },
+      rememberRow: { display: "flex", alignItems: "center", gap: 8, marginBottom: 14, marginTop: -6 },
+      rememberCheckbox: { width: 18, height: 18, cursor: "pointer", accentColor: "#22c55e" },
+      rememberLabel: { fontSize: 14, color: "#9ca3af", cursor: "pointer", userSelect: "none" },
+      fWrap: {
+        position: "relative",
+        minHeight: "100vh",
+        paddingBottom: 20,
+        overflowY: "auto",
+        WebkitOverflowScrolling: "touch"
+      },
+      fHeader: { position: "sticky", top: 0, zIndex: 10, background: "#0f1117", borderBottom: "1px solid rgba(255,255,255,0.08)", padding: "14px 18px", display: "flex", alignItems: "center", gap: 14 },
+      fBack: { background: "none", border: "none", fontSize: 24, color: "#6b7280", cursor: "pointer", padding: 0, lineHeight: 1 },
+      fHeaderTitle: { fontSize: 18, fontWeight: 700, flex: 1 },
+      fSwitch: { display: "flex", background: "#1a1d27", borderRadius: 10, padding: 3, gap: 3, border: "1px solid rgba(255,255,255,0.08)" },
+      fSwitchBtn: sel => ({ flex: 1, background: sel ? "linear-gradient(135deg,#22c55e,#16a34a)" : "transparent", color: sel ? "#fff" : "#6b7280", border: "none", padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }),
+      fBody: { padding: "20px 18px 100px" },
+      fSection: { marginBottom: 26 },
+      fLabel: { fontSize: 14, fontWeight: 600, color: "#9ca3af", marginBottom: 10 },
+      fInput: { width: "100%", background: "#1a1d27", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 12, padding: "14px 16px", fontSize: 15, color: "#fff", outline: "none" },
+      catGrid: { display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 10 },
+      catBtn: sel => ({ background: sel ? "linear-gradient(135deg,#22c55e,#16a34a)" : "#1a1d27", border: sel ? "1px solid #22c55e" : "1px solid rgba(255,255,255,0.08)", borderRadius: 12, padding: "12px", fontSize: 14, fontWeight: 600, color: sel ? "#fff" : "#9ca3af", cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 8 }),
+      subBtn: valid => ({ width: "100%", background: valid ? "linear-gradient(135deg,#22c55e,#16a34a)" : "#1a1d27", color: valid ? "#fff" : "#6b7280", fontSize: 16, fontWeight: 700, padding: "15px", borderRadius: 12, border: "none", cursor: valid ? "pointer" : "not-allowed", marginTop: 10, boxShadow: valid ? "0 4px 18px rgba(34,197,94,0.35)" : "none" }),
+      profWrap: { position: "relative", zIndex: 1, padding: "20px 18px 100px" },
+      profHdr: { background: "linear-gradient(135deg,#1a1d27,#1f2937)", borderRadius: 18, padding: "28px 20px", textAlign: "center", border: "1px solid rgba(255,255,255,0.08)", marginBottom: 20 },
+      profAvatar: { width: 70, height: 70, borderRadius: 35, background: "linear-gradient(135deg,#22c55e,#3b82f6)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30, fontWeight: 700, color: "#fff", margin: "0 auto 14px", boxShadow: "0 4px 18px rgba(34,197,94,0.3)" },
+      profName: { fontSize: 22, fontWeight: 700, color: "#fff", marginBottom: 4 },
+      profEmail: { fontSize: 13, color: "#6b7280" },
+      statsRow: { display: "flex", gap: 12, marginBottom: 20 },
+      statCard: { flex: 1, background: "#1a1d27", borderRadius: 14, padding: "16px 14px", textAlign: "center", border: "1px solid rgba(255,255,255,0.08)" },
+      statNum: { fontSize: 22, fontWeight: 800, color: "#fff", marginBottom: 4 },
+      statLbl: { fontSize: 11, color: "#6b7280", textTransform: "uppercase" },
+      profCard: { background: "#1a1d27", borderRadius: 14, padding: "18px 16px", marginBottom: 14, border: "1px solid rgba(255,255,255,0.08)" },
+      profCardTitle: { fontSize: 15, fontWeight: 700, color: "#fff", marginBottom: 14 },
+      profRow: { display: "flex", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid rgba(255,255,255,0.06)" },
+      profRowL: { fontSize: 14, color: "#6b7280" },
+      profRowV: { fontSize: 14, fontWeight: 600, color: "#fff" },
+      logoutBtn: { width: "100%", background: "#ef444415", color: "#ef4444", fontSize: 15, fontWeight: 600, padding: "14px", borderRadius: 12, border: "1px solid #ef444420", cursor: "pointer", marginTop: 6 },
+      addCatBtn: { background: "#1a1d27", border: "1px dashed rgba(255,255,255,0.2)", borderRadius: 12, padding: "12px", fontSize: 14, fontWeight: 600, color: "#6b7280", cursor: "pointer", textAlign: "center", marginTop: 10 },
+      newCatForm: { background: "#1f2937", borderRadius: 12, padding: 16, marginTop: 12 },
+      newCatRow: { display: "flex", gap: 10, marginBottom: 12 },
+      newCatInput: { flex: 1, background: "#1a1d27", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "10px 12px", fontSize: 14, color: "#fff", outline: "none" },
+      newCatActions: { display: "flex", gap: 8 },
+      newCatCancel: { flex: 1, background: "#1a1d27", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "10px", fontSize: 14, fontWeight: 600, color: "#6b7280", cursor: "pointer" }
+    };
+
+    function fmt(v) { return "R$ " + v.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+
+    function App() {
+      const [currentUser, setCurrentUser] = useState(null);
+      const [authScreen, setAuthScreen] = useState("login");
+      const [loginForm, setLoginForm] = useState({ email: "", password: "" });
+      const [signupForm, setSignupForm] = useState({ name: "", email: "", password: "" });
+      const [rememberMe, setRememberMe] = useState(false);
+      const [screen, setScreen] = useState("home");
+      const [transactions, setTransactions] = useState([]);
+      const [customCategoriesIn, setCustomCategoriesIn] = useState([]);
+      const [customCategoriesOut, setCustomCategoriesOut] = useState([]);
+      const now = new Date();
+      const [selMonth, setSelMonth] = useState(now.getMonth());
+      const [selYear, setSelYear] = useState(now.getFullYear());
+      const [addType, setAddType] = useState("out");
+      const [newTx, setNewTx] = useState({ description: "", amount: "", category: "", date: "", paymentMethod: "" });
+      const [showNewCategory, setShowNewCategory] = useState(false);
+      const [newCategoryForm, setNewCategoryForm] = useState({ name: "", icon: "📌" });
+
+      // ─── CARREGA CREDENCIAIS SALVAS ───
+      useEffect(() => {
+        const savedEmail = localStorage.getItem('savedEmail');
+        const savedPassword = localStorage.getItem('savedPassword');
+        const savedRemember = localStorage.getItem('rememberMe') === 'true';
+
+        if (savedEmail && savedPassword && savedRemember) {
+          setLoginForm({ email: savedEmail, password: savedPassword });
+          setRememberMe(true);
+          // Auto-login se as credenciais estiverem salvas
+          const user = savedEmail === ADMIN_USER.email && savedPassword === ADMIN_USER.password ? ADMIN_USER : null;
+          if (user) {
+            setCurrentUser(user);
+            const txData = localStorage.getItem("tx_" + user.email);
+            if (txData) setTransactions(JSON.parse(txData));
+            const cIn = localStorage.getItem("catIn_" + user.email);
+            if (cIn) setCustomCategoriesIn(JSON.parse(cIn));
+            const cOut = localStorage.getItem("catOut_" + user.email);
+            if (cOut) setCustomCategoriesOut(JSON.parse(cOut));
+          }
+        }
+      }, []);
+
+      // ─── SALVA TRANSAÇÕES ───
+      useEffect(() => {
+        if (currentUser) localStorage.setItem("tx_" + currentUser.email, JSON.stringify(transactions));
+      }, [transactions, currentUser]);
+
+      useEffect(() => {
+        if (currentUser) localStorage.setItem("catIn_" + currentUser.email, JSON.stringify(customCategoriesIn));
+      }, [customCategoriesIn, currentUser]);
+
+      useEffect(() => {
+        if (currentUser) localStorage.setItem("catOut_" + currentUser.email, JSON.stringify(customCategoriesOut));
+      }, [customCategoriesOut, currentUser]);
+
+      // ─── LOGIN ───
+      function doLogin() {
+        if (!loginForm.email || !loginForm.password) return;
+        const user = loginForm.email === ADMIN_USER.email && loginForm.password === ADMIN_USER.password ? ADMIN_USER : null;
+        if (!user) return alert("Email ou senha incorretos!");
+
+        // Salva credenciais se "lembrar" estiver marcado
+        if (rememberMe) {
+          localStorage.setItem('savedEmail', loginForm.email);
+          localStorage.setItem('savedPassword', loginForm.password);
+          localStorage.setItem('rememberMe', 'true');
+        } else {
+          localStorage.removeItem('savedEmail');
+          localStorage.removeItem('savedPassword');
+          localStorage.removeItem('rememberMe');
+        }
+
+        setCurrentUser(user);
+        const txData = localStorage.getItem("tx_" + user.email);
+        if (txData) setTransactions(JSON.parse(txData));
+        const cIn = localStorage.getItem("catIn_" + user.email);
+        if (cIn) setCustomCategoriesIn(JSON.parse(cIn));
+        const cOut = localStorage.getItem("catOut_" + user.email);
+        if (cOut) setCustomCategoriesOut(JSON.parse(cOut));
+      }
+
+      function doSignup() {
+        if (!signupForm.name || !signupForm.email || !signupForm.password) return;
+        const newUser = { email: signupForm.email, password: signupForm.password, name: signupForm.name, avatar: signupForm.name.charAt(0).toUpperCase(), since: (now.getMonth() + 1).toString().padStart(2, "0") + "/" + now.getFullYear() };
+        setCurrentUser(newUser);
+        setTransactions(SAMPLE_TX);
+        setSignupForm({ name: "", email: "", password: "" });
+      }
+
+      // ─── NAVEGAÇÃO MÊS ───
+      function goP() {
+        if (selMonth === 0) {
+          setSelMonth(11);
+          setSelYear(selYear - 1);
+        } else {
+          setSelMonth(selMonth - 1);
+        }
+      }
+
+      function goN() {
+        if (selMonth === 11) {
+          setSelMonth(0);
+          setSelYear(selYear + 1);
+        } else {
+          setSelMonth(selMonth + 1);
+        }
+      }
+
+      const isCur = selMonth === now.getMonth() && selYear === now.getFullYear();
+      const isFut = selYear > now.getFullYear() || (selYear === now.getFullYear() && selMonth > now.getMonth());
+
+      // ─── FILTRO TRANSAÇÕES DO MÊS ───
+      const filtered = transactions.filter(t => {
+        const d = new Date(t.date + "T12:00:00");
+        return d.getMonth() === selMonth && d.getFullYear() === selYear;
+      });
+      const tIn = filtered.filter(t => t.type === "in").reduce((s, t) => s + t.amount, 0);
+      const tOut = filtered.filter(t => t.type === "out").reduce((s, t) => s + t.amount, 0);
+      const bal = tIn - tOut;
+
+      // ─── AGRUPAMENTO POR DIA ───
+      const sorted = [...filtered].sort((a, b) => new Date(b.date) - new Date(a.date));
+      const grouped = {};
+      sorted.forEach(t => {
+        const d = new Date(t.date + "T12:00:00");
+        const day = String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+        const weekday = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][d.getDay()];
+        const key = day + " (" + weekday + ")";
+        if (!grouped[key]) grouped[key] = [];
+        grouped[key].push(t);
+      });
+
+      // ─── ADICIONAR TRANSAÇÃO ───
+      function doAdd() {
+        if (!newTx.description || !newTx.amount || !newTx.category || !newTx.date || !newTx.paymentMethod) return;
+        const cat = addType === "in" ? [...CATEGORIES_IN, ...customCategoriesIn].find(c => c.name === newTx.category) : [...CATEGORIES_OUT, ...customCategoriesOut].find(c => c.name === newTx.category);
+        const pay = PAYMENT_METHODS.find(p => p.name === newTx.paymentMethod);
+        const tx = {
+          id: Date.now(),
+          type: addType,
+          description: newTx.description,
+          amount: parseFloat(newTx.amount),
+          category: newTx.category,
+          icon: cat ? cat.icon : "📌",
+          date: newTx.date,
+          paymentMethod: newTx.paymentMethod,
+          paymentIcon: pay ? pay.icon : ""
+        };
+        setTransactions([...transactions, tx]);
+        setNewTx({ description: "", amount: "", category: "", date: "", paymentMethod: "" });
+        setScreen("home");
+      }
+
+      function addCustomCategory() {
+        if (!newCategoryForm.name || !newCategoryForm.icon) return;
+        const newCat = { name: newCategoryForm.name, icon: newCategoryForm.icon };
+        if (addType === "in") {
+          setCustomCategoriesIn([...customCategoriesIn, newCat]);
+        } else {
+          setCustomCategoriesOut([...customCategoriesOut, newCat]);
+        }
+        setShowNewCategory(false);
+        setNewCategoryForm({ name: "", icon: "📌" });
+      }
+
+      // ─── AUTH RENDER ───
+      if (!currentUser) {
+        if (authScreen === "login") {
+          return h("div", { style: S.authWrap },
+            h("div", { style: S.glowA }),
+            h("div", { style: S.glowB }),
+            h("div", { style: S.authLogo }, "💰"),
+            h("div", { style: S.authTitle }, "Finanças Pessoais"),
+            h("div", { style: S.authSub }, "Gerencie suas finanças com facilidade"),
+            h("input", {
+              type: "email",
+              placeholder: "Email",
+              style: S.authInput,
+              value: loginForm.email,
+              onChange: e => setLoginForm({ ...loginForm, email: e.target.value })
+            }),
+            h("input", {
+              type: "password",
+              placeholder: "Senha",
+              style: S.authInput,
+              value: loginForm.password,
+              onChange: e => setLoginForm({ ...loginForm, password: e.target.value })
+            }),
+            h("div", { style: S.rememberRow },
+              h("input", {
+                type: "checkbox",
+                id: "rememberCheckbox",
+                style: S.rememberCheckbox,
+                checked: rememberMe,
+                onChange: e => setRememberMe(e.target.checked)
+              }),
+              h("label", {
+                htmlFor: "rememberCheckbox",
+                style: S.rememberLabel,
+                onClick: () => setRememberMe(!rememberMe)
+              }, "Lembrar meus dados")
+            ),
+            h("button", {
+              style: S.authBtn,
+              onClick: doLogin
+            }, "Entrar"),
+            h("div", { style: S.authLink },
+              "Não tem uma conta?",
+              h("button", {
+                style: S.authLinkBtn,
+                onClick: () => setAuthScreen("signup")
+              }, "Criar conta")
+            )
+          );
+        } else {
+          return h("div", { style: S.authWrap },
+            h("div", { style: S.glowA }),
+            h("div", { style: S.glowB }),
+            h("div", { style: S.authLogo }, "💰"),
+            h("div", { style: S.authTitle }, "Criar Conta"),
+            h("div", { style: S.authSub }, "Comece a organizar suas finanças hoje"),
+            h("input", {
+              type: "text",
+              placeholder: "Nome completo",
+              style: S.authInput,
+              value: signupForm.name,
+              onChange: e => setSignupForm({ ...signupForm, name: e.target.value })
+            }),
+            h("input", {
+              type: "email",
+              placeholder: "Email",
+              style: S.authInput,
+              value: signupForm.email,
+              onChange: e => setSignupForm({ ...signupForm, email: e.target.value })
+            }),
+            h("input", {
+              type: "password",
+              placeholder: "Senha",
+              style: S.authInput,
+              value: signupForm.password,
+              onChange: e => setSignupForm({ ...signupForm, password: e.target.value })
+            }),
+            h("button", {
+              style: S.authBtn,
+              onClick: doSignup
+            }, "Criar conta"),
+            h("div", { style: S.authLink },
+              "Já tem uma conta?",
+              h("button", {
+                style: S.authLinkBtn,
+                onClick: () => setAuthScreen("login")
+              }, "Fazer login")
+            )
+          );
+        }
+      }
+
+      // ── ADD SCREEN RENDER ──
+      if (screen === "add") {
+        const cats = addType === "in" ? [...CATEGORIES_IN, ...customCategoriesIn] : [...CATEGORIES_OUT, ...customCategoriesOut];
+        const selCat = newTx.category;
+        const selPayment = newTx.paymentMethod;
+        const valid = newTx.description && newTx.amount && newTx.category && newTx.date && newTx.paymentMethod;
+        return h("div", { style: S.fWrap },
+          h("div", { style: S.glowA }),
+          h("div", { style: S.glowB }),
+          h("div", { style: S.fHeader },
+            h("button", {
+              style: S.fBack,
+              onClick: () => setScreen("home")
+            }, "‹"),
+            h("div", { style: S.fHeaderTitle }, "Nova Transação"),
+            h("div", { style: S.fSwitch },
+              h("button", {
+                style: S.fSwitchBtn(addType === "in"),
+                onClick: () => { setAddType("in"); setNewTx({ ...newTx, category: "" }); }
+              }, "Entrada"),
+              h("button", {
+                style: S.fSwitchBtn(addType === "out"),
+                onClick: () => { setAddType("out"); setNewTx({ ...newTx, category: "" }); }
+              }, "Saída")
+            )
+          ),
+          h("div", { style: S.fBody },
+            h("div", { style: S.fSection },
+              h("div", { style: S.fLabel }, "Descrição"),
+              h("input", {
+                type: "text",
+                placeholder: "Ex: Supermercado",
+                style: S.fInput,
+                value: newTx.description,
+                onChange: e => setNewTx({ ...newTx, description: e.target.value })
+              })
+            ),
+            h("div", { style: S.fSection },
+              h("div", { style: S.fLabel }, "Valor (R$)"),
+              h("input", {
+                type: "number",
+                placeholder: "0,00",
+                style: S.fInput,
+                value: newTx.amount,
+                onChange: e => setNewTx({ ...newTx, amount: e.target.value })
+              })
+            ),
+            h("div", { style: S.fSection },
+              h("div", { style: S.fLabel }, "Data"),
+              h("input", {
+                type: "date",
+                style: S.fInput,
+                value: newTx.date,
+                onChange: e => setNewTx({ ...newTx, date: e.target.value })
+              })
+            ),
+            h("div", { style: S.fSection },
+              h("div", { style: S.fLabel }, "Categoria"),
+              h("div", { style: S.catGrid },
+                cats.map(c =>
+                  h("button", {
+                    key: c.name,
+                    style: S.catBtn(selCat === c.name),
+                    onClick: () => setNewTx({ ...newTx, category: c.name })
+                  }, c.icon + " " + c.name)
+                )
+              ),
+              h("button", {
+                style: S.addCatBtn,
+                onClick: () => setShowNewCategory(!showNewCategory)
+              }, "+ Adicionar categoria"),
+              showNewCategory && h("div", { style: S.newCatForm },
+                h("div", { style: S.newCatRow },
+                  h("input", {
+                    type: "text",
+                    placeholder: "Emoji (ex: 🎨)",
+                    style: S.newCatInput,
+                    value: newCategoryForm.icon,
+                    onChange: e => setNewCategoryForm({ ...newCategoryForm, icon: e.target.value }),
+                    maxLength: 2
+                  }),
+                  h("input", {
+                    type: "text",
+                    placeholder: "Nome da categoria",
+                    style: { ...S.newCatInput, flex: 2 },
+                    value: newCategoryForm.name,
+                    onChange: e => setNewCategoryForm({ ...newCategoryForm, name: e.target.value })
+                  })
+                ),
+                h("div", { style: S.newCatActions },
+                  h("button", {
+                    style: S.subBtn(newCategoryForm.name && newCategoryForm.icon),
+                    onClick: addCustomCategory,
+                    disabled: !newCategoryForm.name || !newCategoryForm.icon
+                  }, "Adicionar"),
+                  h("button", {
+                    style: S.newCatCancel,
+                    onClick: () => {
+                      setShowNewCategory(false);
+                      setNewCategoryForm({ name: "", icon: "📌" });
+                    }
+                  }, "Cancelar")
+                )
+              )
+            ),
+            h("div", { style: S.fSection },
+              h("div", { style: S.fLabel }, "Forma de Pagamento"),
+              h("div", { style: S.catGrid },
+                PAYMENT_METHODS.map(p =>
+                  h("button", {
+                    key: p.name,
+                    style: S.catBtn(selPayment === p.name),
+                    onClick: () => setNewTx({ ...newTx, paymentMethod: p.name })
+                  }, p.icon + " " + p.name)
+                )
+              )
+            ),
+            h("button", {
+              style: S.subBtn(valid),
+              onClick: doAdd,
+              disabled: !valid
+            }, addType === "in" ? "+  Adicionar Entrada" : "−  Adicionar Saída")
+          )
+        );
+      }
+
+      // ── PROFILE RENDER ──
+      if (screen === "profile") {
+        const aIn = transactions.filter(t => t.type === "in").reduce((s, t) => s + t.amount, 0);
+        const aOut = transactions.filter(t => t.type === "out").reduce((s, t) => s + t.amount, 0);
+        return h("div", { style: S.root },
+          h("div", { style: S.glowA }),
+          h("div", { style: S.glowB }),
+          h("div", { style: S.profWrap },
+            h("div", { style: S.profHdr },
+              h("div", { style: S.profAvatar }, currentUser.avatar),
+              h("div", { style: S.profName }, currentUser.name),
+              h("div", { style: S.profEmail }, currentUser.email)
+            ),
+            h("div", { style: S.statsRow },
+              h("div", { style: S.statCard },
+                h("div", { style: S.statNum }, transactions.length),
+                h("div", { style: S.statLbl }, "Transações")
+              ),
+              h("div", { style: S.statCard },
+                h("div", { style: { ...S.statNum, color: "#22c55e", fontSize: 15 } }, fmt(aIn)),
+                h("div", { style: S.statLbl }, "Entradas")
+              ),
+              h("div", { style: S.statCard },
+                h("div", { style: { ...S.statNum, color: "#ef4444", fontSize: 15 } }, fmt(aOut)),
+                h("div", { style: S.statLbl }, "Saídas")
+              )
+            ),
+            h("div", { style: S.profCard },
+              h("div", { style: S.profCardTitle }, "Informações"),
+              h("div", { style: S.profRow },
+                h("span", { style: S.profRowL }, "Nome"),
+                h("span", { style: S.profRowV }, currentUser.name)
+              ),
+              h("div", { style: S.profRow },
+                h("span", { style: S.profRowL }, "Email"),
+                h("span", { style: S.profRowV }, currentUser.email)
+              ),
+              h("div", { style: S.profRow },
+                h("span", { style: S.profRowL }, "Conta criada"),
+                h("span", { style: S.profRowV }, currentUser.since)
+              )
+            ),
+            h("div", { style: S.profCard },
+              h("div", { style: S.profCardTitle }, "Relatório"),
+              h("button", {
+                style: {
+                  ...S.authBtn,
+                  background: "linear-gradient(135deg,#3b82f6,#2563eb)",
+                  boxShadow: "0 4px 18px rgba(59,130,246,0.35)",
+                  marginTop: 0
+                },
+                onClick: () => exportExcel(transactions, currentUser)
+              }, "📊  Exportar Relatório (.xlsx)")
+            ),
+            h("button", {
+              style: S.logoutBtn,
+              onClick: () => {
+                setCurrentUser(null);
+                setLoginForm({ email: "", password: "" });
+                setAuthScreen("login");
+              }
+            }, "Sair da conta")
+          ),
+          h("div", { style: S.bottomNav },
+            h("button", {
+              style: S.navBtn(false),
+              onClick: () => setScreen("home")
+            },
+              h("span", { style: S.navIcon(false) }, "🏠"),
+              "Início"
+            ),
+            h("button", { style: S.navBtn(true) },
+              h("span", { style: S.navIcon(true) }, "👤"),
+              "Perfil"
+            )
+          )
+        );
+      }
+
+      // ── HOME RENDER ──
+      return h("div", { style: S.root },
+        h("div", { style: S.glowA }),
+        h("div", { style: S.glowB }),
+        h("div", { style: S.header },
+          h("div", null,
+            h("div", { style: S.headerTitle }, "Finanças Pessoais"),
+            h("div", { style: S.headerGreet }, "Olá, " + currentUser.name.split(" ")[0] + "!")
+          ),
+          h("div", {
+            style: S.avatar,
+            onClick: () => setScreen("profile")
+          }, currentUser.avatar)
+        ),
+        h("div", { style: S.monthNav },
+          h("button", { style: S.monthArrow, onClick: goP }, "‹"),
+          h("div", { style: S.monthCenter },
+            h("div", { style: S.monthName }, MONTHS[selMonth]),
+            h("div", { style: S.monthMeta },
+              h("span", { style: S.monthYear }, selYear),
+              isCur && h("span", { style: S.monthBadge }, "Atual")
+            )
+          ),
+          h("button", {
+            style: isFut ? S.monthArrowDis : S.monthArrow,
+            onClick: isFut ? undefined : goN
+          }, "›")
+        ),
+        h("div", { style: S.balCard },
+          h("div", { style: S.balLabel }, "Saldo do mês"),
+          h("div", { style: S.balValue }, fmt(bal)),
+          h("div", { style: S.balRow },
+            h("div", { style: S.balPill("#22c55e") },
+              h("div", { style: S.pillLabel },
+                h("span", { style: S.pillDot("#22c55e") }),
+                " Entradas"
+              ),
+              h("div", { style: S.pillVal("#22c55e") }, fmt(tIn))
+            ),
+            h("div", { style: S.balPill("#ef4444") },
+              h("div", { style: S.pillLabel },
+                h("span", { style: S.pillDot("#ef4444") }),
+                " Saídas"
+              ),
+              h("div", { style: S.pillVal("#ef4444") }, fmt(tOut))
+            )
+          )
+        ),
+        h("div", { style: S.listWrap },
+          sorted.length === 0
+            ? h("div", { style: S.emptyWrap },
+              h("div", { style: S.emptyIcon }, "📭"),
+              h("div", { style: S.emptyText }, "Sem transações"),
+              h("div", { style: S.emptySub }, "Nenhuma entrada ou saída neste mês")
+            )
+            : Object.entries(grouped).map(([date, txs]) =>
+              h("div", { key: date },
+                h("div", { style: S.dateHdr }, date),
+                txs.map(t =>
+                  h("div", { key: t.id, style: S.txCard },
+                    h("div", {
+                      style: {
+                        ...S.txIcon,
+                        background: t.type === "in" ? "#22c55e10" : "#ef444410"
+                      }
+                    }, t.icon),
+                    h("div", { style: S.txInfo },
+                      h("div", { style: S.txDesc }, t.description),
+                      h("div", { style: S.txCat }, t.paymentIcon ? t.paymentIcon + " " + t.category : t.category)
+                    ),
+                    h("div", { style: S.txRight },
+                      h("div", { style: S.txSign(t.type === "in") }, t.type === "in" ? "+" : "−"),
+                      h("div", { style: S.txAmt(t.type === "in") }, fmt(t.amount))
+                    )
+                  )
+                )
+              )
+            )
+        ),
+        h("button", {
+          style: S.fab,
+          onClick: () => {
+            setAddType("out");
+            setScreen("add");
+          }
+        }, "+"),
+        h("div", { style: S.bottomNav },
+          h("button", {
+            style: S.navBtn(true),
+            onClick: () => setScreen("home")
+          },
+            h("span", { style: S.navIcon(true) }, "🏠"),
+            "Início"
+          ),
+          h("button", {
+            style: S.navBtn(false),
+            onClick: () => setScreen("profile")
+          },
+            h("span", { style: S.navIcon(false) }, "👤"),
+            "Perfil"
+          )
+        )
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+  </script>
+</body>
+
+</html>
